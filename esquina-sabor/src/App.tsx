@@ -21,6 +21,7 @@ import "./App.css";
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("inicio");
 
+  // Pedidos guardados
   const [orders, setOrders] = useState<Order[]>(() => {
     try {
       const savedOrders = localStorage.getItem("esquina-orders");
@@ -30,6 +31,7 @@ function App() {
     }
   });
 
+  // Gastos guardados
   const [expenses, setExpenses] = useState<Expense[]>(() => {
     try {
       const savedExpenses = localStorage.getItem("esquina-expenses");
@@ -39,18 +41,37 @@ function App() {
     }
   });
 
+  // Guardar pedidos automáticamente
   useEffect(() => {
     localStorage.setItem("esquina-orders", JSON.stringify(orders));
   }, [orders]);
 
+  // Guardar gastos automáticamente
   useEffect(() => {
     localStorage.setItem("esquina-expenses", JSON.stringify(expenses));
   }, [expenses]);
 
+  // Registrar pedido nuevo
   function addOrder(order: Order) {
     setOrders((currentOrders) => [...currentOrders, order]);
   }
 
+  // Actualizar pedido existente sin duplicarlo
+  function updateOrder(updatedOrder: Order) {
+    setOrders((currentOrders) =>
+      currentOrders.map((order) =>
+        order.id === updatedOrder.id
+          ? {
+              ...updatedOrder,
+              createdAt: order.createdAt,
+              status: order.status,
+            }
+          : order
+      )
+    );
+  }
+
+  // Cambiar estado del pedido
   function updateOrderStatus(
     orderId: string,
     status: OrderStatus
@@ -64,14 +85,19 @@ function App() {
     );
   }
 
+  // Eliminar pedido
   function deleteOrder(orderId: string) {
     setOrders((currentOrders) =>
       currentOrders.filter((order) => order.id !== orderId)
     );
   }
 
+  // Registrar gasto
   function addExpense(expense: Expense) {
-    setExpenses((currentExpenses) => [...currentExpenses, expense]);
+    setExpenses((currentExpenses) => [
+      ...currentExpenses,
+      expense,
+    ]);
   }
 
   return (
@@ -90,6 +116,7 @@ function App() {
           <Orders
             orders={orders}
             onAddOrder={addOrder}
+            onUpdateOrder={updateOrder}
             onUpdateOrderStatus={updateOrderStatus}
             onDeleteOrder={deleteOrder}
           />
