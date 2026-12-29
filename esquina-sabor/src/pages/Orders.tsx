@@ -1,513 +1,1170 @@
 
-import { useState } from "react";
-import type { FormEvent } from "react";
-
+import { useMemo, useState, type FormEvent } from "react";
 import {
-    Plus,
-    Trash2,
-    ClipboardList,
-    MapPin,
-    Store,
-    Banknote,
-    MessageCircle,
+  Plus,
+  Minus,
+  Trash2,
+  ClipboardList,
+  MapPin,
+  Store,
+  Banknote,
+  MessageCircle,
+  Phone,
+  Pencil,
+  X,
 } from "lucide-react";
 
 import type {
-    Order,
-    OrderItem,
-    Brand,
-    PaymentMethod,
-    OrderType,
-    OrderStatus,
+  Order,
+  OrderItem,
+  PaymentMethod,
+  OrderType,
+  ProductCategory,
 } from "../types";
 
+import { CATALOG, type CatalogProduct } from "../data/products";
+
+import {
+  calculateProductPrice,
+  calculatePromotionPrice,
+  calculateOrderTotal,
+} from "../utils/pricing";
+
 type OrdersProps = {
-    orders: Order[];
-    onAddOrder: (order: Order) => void;
-    onUpdateOrderStatus: (
-        orderId: string,
-        status: OrderStatus
-    ) => void;
-    onDeleteOrder: (orderId: string) => void;
+  orders: Order[];
+  onAddOrder: (order: Order) => void;
+  onUpdateOrder: (order: Order) => void;
+  onUpdateOrderStatus: (id: string, status: Order["status"]) => void;
+  onDeleteOrder: (id: string) => void;
+};
+
+type DraftOrderItem = {
+  id: string;
+  productId: string;
+  quantity: number;
+  flavor: string;
+  specifications: string;
+  includedFlavors: Record<string, string>;
+  includedSpecs: Record<string, string>;
 };
 
 const teamMembers = ["Karen", "Itzi", "Rico", "Aarón"];
 
+const categories: {
+  id: ProductCategory;
+  name: string;
+  emoji: string;
+}[] = [
+  { id: "pizzas", name: "Pizzas", emoji: "🍕" },
+  { id: "alitas", name: "Alitas", emoji: "🍗" },
+  { id: "makis", name: "Makis", emoji: "🍣" },
+  { id: "yakimeshi", name: "Yakimeshi", emoji: "🍚" },
+  { id: "promotions", name: "Promociones", emoji: "🎉" },
+];
+
+const money = (amount: number) =>
+  amount.toLocaleString("es-MX", {
+    style: "currency",
+    currency: "MXN",
+  });
+
+const createId = () => crypto.randomUUID();
+
+function createDraftItem(product: CatalogProduct): DraftOrderItem {
+  const includedFlavors: Record<string, string> = {};
+
+  product.includedItems?.forEach((item) => {
+    includedFlavors[item.id] = item.flavorOptions?.[0] ?? "";
+  });
+
+  return {
+    id: createId(),
+    productId: product.id,
+    quantity: 1,
+    flavor: product.flavorOptions?.[0] ?? "",
+    specifications: "",
+    includedFlavors,
+    includedSpecs: {},
+  };
+}
+
 function Orders({
-    orders,
-    onAddOrder,
-    onUpdateOrderStatus,
-    onDeleteOrder,
+  orders,
+  onAddOrder,
+  onUpdateOrder,
+  onUpdateOrderStatus,
+  onDeleteOrder,
 }: OrdersProps) {
-    const [items, setItems] = useState<OrderItem[]>([
-        {
-            id: crypto.randomUUID(),
-            productName: "",
-            brand: "pizza-mia",
-            quantity: 1,
-            unitPrice: 0,
-        },
-    ]);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
 
-    const [paymentMethod, setPaymentMethod] =
-        useState<PaymentMethod>("cash");
+  const [activeCategory, setActiveCategory] =
+    useState<ProductCategory>("pizzas");
 
-    const [orderType, setOrderType] =
-        useState<OrderType>("delivery");
+  const [items, setItems] = useState<DraftOrderItem[]>([]);
 
-    const [address, setAddress] = useState("");
-    const [takenBy, setTakenBy] = useState("Aarón");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>("cash");
 
-    const total = items.reduce(
-        (sum, item) => sum + item.quantity * item.unitPrice,
-        0
+  const [orderType, setOrderType] =
+    useState<OrderType>("delivery");
+
+  const [address, setAddress] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [deliveryInstructions, setDeliveryInstructions] = useState("");
+  const [observations, setObservations] = useState("");
+  const [takenBy, setTakenBy] = useState("Aarón");
+
+  const availableProducts = useMemo(
+    () => CATALOG.filter((product) => product.category === activeCategory),
+    [activeCategory]
+  );
+
+  const getProduct = (productId: string) =>
+    CATALOG.find((product) => product.id === productId);
+
+  const getDraftPrice = (item: DraftOrderItem) => {
+    const product = getProduct(item.productId);
+
+    if (!product) return 0;
+
+    if (product.includedItems?.length) {
+      const selectedFlavors = product.includedItems.map(
+        (included) => item.includedFlavors[included.id] ?? ""
+      );
+
+      return calculatePromotionPrice(product, selectedFlavors);
+    }
+
+    return calculateProductPrice(product, item.flavor);
+  };
+
+  const total = items.reduce(
+    (sum, item) => sum + getDraftPrice(item) * item.quantity,
+    0
+  );
+
+  const addProduct = (product: CatalogProduct) => {
+    setItems((current) => [...current, createDraftItem(product)]);
+  };
+
+  const updateItem = (
+    id: string,
+    changes: Partial<DraftOrderItem>
+  ) => {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === id ? { ...item, ...changes } : item
+      )
     );
+  };
 
-    function updateItem(
-        id: string,
-        field: keyof OrderItem,
-        value: string | number
-    ) {
-        setItems((currentItems) =>
-            currentItems.map((item) =>
-                item.id === id
-                    ? { ...item, [field]: value }
-                    : item
-            )
-        );
-    }
+  const updateIncludedFlavor = (
+    itemId: string,
+    includedId: string,
+    flavor: string
+  ) => {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              includedFlavors: {
+                ...item.includedFlavors,
+                [includedId]: flavor,
+              },
+            }
+          : item
+      )
+    );
+  };
 
-    function addItem() {
-        setItems((currentItems) => [
-            ...currentItems,
-            {
-                id: crypto.randomUUID(),
-                productName: "",
-                brand: "pizza-mia",
-                quantity: 1,
-                unitPrice: 0,
-            },
-        ]);
-    }
+  const updateIncludedSpec = (
+    itemId: string,
+    includedId: string,
+    specifications: string
+  ) => {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              includedSpecs: {
+                ...item.includedSpecs,
+                [includedId]: specifications,
+              },
+            }
+          : item
+      )
+    );
+  };
 
-    function removeItem(id: string) {
-        if (items.length === 1) return;
+  const changeQuantity = (id: string, amount: number) => {
+    setItems((current) =>
+      current.map((item) =>
+        item.id === id
+          ? { ...item, quantity: Math.max(1, item.quantity + amount) }
+          : item
+      )
+    );
+  };
 
-        setItems((currentItems) =>
-            currentItems.filter((item) => item.id !== id)
-        );
-    }
+  const removeItem = (id: string) => {
+    setItems((current) => current.filter((item) => item.id !== id));
+  };
 
-    function handleSubmit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
+  // Convierte los productos del formulario al formato de pedido
+  const convertToOrderItems = (): OrderItem[] => {
+    return items.map((draft) => {
+      const product = getProduct(draft.productId);
 
-        const invalidItem = items.some(
-            (item) =>
-                !item.productName.trim() ||
-                item.quantity < 1 ||
-                item.unitPrice <= 0
-        );
+      if (!product) {
+        throw new Error("No se encontró uno de los productos.");
+      }
 
-        if (invalidItem) {
-            alert("Revisa los productos, cantidades y precios.");
-            return;
+      let flavor = draft.flavor;
+      let specifications = draft.specifications;
+
+      if (product.includedItems?.length) {
+        flavor = product.includedItems
+          .map((included) => {
+            const selectedFlavor =
+              draft.includedFlavors[included.id] || "Sin seleccionar";
+
+            return `${included.name}: ${selectedFlavor}`;
+          })
+          .join(" · ");
+
+        const includedSpecifications = product.includedItems
+          .map((included) => {
+            const spec = draft.includedSpecs[included.id]?.trim();
+
+            return spec ? `${included.name}: ${spec}` : "";
+          })
+          .filter(Boolean)
+          .join(" | ");
+
+        if (includedSpecifications) {
+          specifications = [
+            specifications,
+            includedSpecifications,
+          ]
+            .filter(Boolean)
+            .join(" | ");
         }
+      }
 
-        if (orderType === "delivery" && !address.trim()) {
-            alert("Escribe la dirección de entrega.");
-            return;
-        }
+      return {
+        id: createId(),
+        productId: product.id,
+        productName: product.name,
+        brand: product.brand,
+        category: product.category,
+        quantity: draft.quantity,
+        unitPrice: getDraftPrice(draft),
+        flavor: flavor || undefined,
+        specifications: specifications.trim() || undefined,
+      };
+    });
+  };
 
-        const newOrder: Order = {
-            id: crypto.randomUUID(),
-            createdAt: new Date().toISOString(),
-            items,
-            paymentMethod,
-            orderType,
-            address: orderType === "delivery" ? address : "",
-            takenBy,
-            status: "pending",
-            total,
-        };
+  // Restablece el formulario
+  const resetForm = () => {
+    setEditingOrderId(null);
+    setItems([]);
+    setPaymentMethod("cash");
+    setOrderType("delivery");
+    setAddress("");
+    setCustomerName("");
+    setCustomerPhone("");
+    setDeliveryInstructions("");
+    setObservations("");
+    setTakenBy("Aarón");
+    setActiveCategory("pizzas");
+  };
 
-        onAddOrder(newOrder);
+  // Carga un pedido existente para modificarlo
+  const startEditing = (order: Order) => {
+    const draftItems: DraftOrderItem[] = order.items.map((orderItem) => {
+      const product = getProduct(orderItem.productId ?? "");
 
-        setItems([
-            {
-                id: crypto.randomUUID(),
-                productName: "",
-                brand: "pizza-mia",
-                quantity: 1,
-                unitPrice: 0,
-            },
-        ]);
+      const includedFlavors: Record<string, string> = {};
+      const includedSpecs: Record<string, string> = {};
 
-        setPaymentMethod("cash");
-        setOrderType("delivery");
-        setAddress("");
-        setTakenBy("Aarón");
+      if (product?.includedItems?.length) {
+        const flavorParts = (orderItem.flavor ?? "").split(" · ");
+        const specParts = (orderItem.specifications ?? "").split(" | ");
 
-        alert("¡Pedido registrado correctamente!");
+        product.includedItems.forEach((included) => {
+          const flavorPart = flavorParts.find((part) =>
+            part.startsWith(`${included.name}:`)
+          );
+
+          const specPart = specParts.find((part) =>
+            part.startsWith(`${included.name}:`)
+          );
+
+          includedFlavors[included.id] = flavorPart
+            ? flavorPart.substring(included.name.length + 1).trim()
+            : included.flavorOptions?.[0] ?? "";
+
+          includedSpecs[included.id] = specPart
+            ? specPart.substring(included.name.length + 1).trim()
+            : "";
+        });
+      }
+
+      return {
+        id: createId(),
+        productId: orderItem.productId ?? "",
+        quantity: orderItem.quantity,
+        flavor: product?.includedItems?.length
+          ? ""
+          : orderItem.flavor ?? "",
+        specifications: product?.includedItems?.length
+          ? ""
+          : orderItem.specifications ?? "",
+        includedFlavors,
+        includedSpecs,
+      };
+    });
+
+    setEditingOrderId(order.id);
+    setItems(draftItems);
+    setCustomerName(order.customerName ?? "");
+    setCustomerPhone(order.customerPhone ?? "");
+    setPaymentMethod(order.paymentMethod);
+    setOrderType(order.orderType);
+    setAddress(order.address);
+    setDeliveryInstructions(order.deliveryInstructions ?? "");
+    setObservations(order.observations ?? "");
+    setTakenBy(order.takenBy);
+
+    const firstProduct = getProduct(order.items[0]?.productId ?? "");
+
+    if (firstProduct) {
+      setActiveCategory(firstProduct.category);
     }
 
-    function shareOrder(order: Order) {
-        const brandName = (brand: Brand) =>
-            brand === "pizza-mia" ? "Pizza Mía" : "KAAMES";
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
-        const orderDate = new Date(order.createdAt);
+  // Registra o pedido nuevo o guarda los cambios de uno existente
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
 
-        const productLines = order.items.map((item) =>
-            `• ${item.quantity} x ${item.productName} (${brandName(item.brand)}) — $${(item.quantity * item.unitPrice).toFixed(2)}`
-        );
-
-        const message = [
-            "🛵 *PEDIDO - LA ESQUINA DEL SABOR*",
-            "",
-            `📋 Pedido #${order.id.slice(0, 6)}`,
-            `📅 ${orderDate.toLocaleDateString("es-MX")} ${orderDate.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}`,
-            "",
-            "*PRODUCTOS:*",
-            ...productLines,
-            "",
-            `💰 *TOTAL: $${order.total.toFixed(2)}*`,
-            `💳 Pago: ${order.paymentMethod === "cash" ? "Efectivo" : "Tarjeta"}`,
-            "",
-            order.orderType === "delivery"
-                ? `📍 *DIRECCIÓN DE ENTREGA:*\n${order.address}`
-                : "🏪 *Pedido para recoger en el local*",
-            "",
-            `👤 Tomó el pedido: ${order.takenBy}`,
-        ].join("\n");
-
-        const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
-
-        window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+    if (items.length === 0) {
+      alert("Agrega al menos un producto al pedido.");
+      return;
     }
 
-    function confirmDelete(order: Order) {
-        const confirmed = window.confirm(
-            `¿Seguro que deseas eliminar el pedido #${order.id.slice(0, 6)}?\n\nEsta acción no se puede deshacer.`
-        );
-
-        if (confirmed) {
-            onDeleteOrder(order.id);
-        }
+    if (orderType === "delivery" && !address.trim()) {
+      alert("Escribe la dirección de entrega.");
+      return;
     }
 
-    return (
-        <div className="orders-page">
-            <div className="page-heading">
-                <div>
-                    <h2>Pedidos</h2>
-                    <p>Registra y administra tus pedidos.</p>
-                </div>
+    const hasPickupOnlyProduct = items.some((item) => {
+      const product = getProduct(item.productId);
+      return product?.pickupOnly;
+    });
 
-                <span className="orders-counter">
-                    {orders.length} pedidos
+    if (hasPickupOnlyProduct && orderType !== "local") {
+      alert(
+        "Uno de los productos seleccionados solamente está disponible para recoger en mostrador."
+      );
+      return;
+    }
+
+    const orderItems = convertToOrderItems();
+    const orderTotal = calculateOrderTotal(orderItems);
+
+    const existingOrder = editingOrderId
+      ? orders.find((order) => order.id === editingOrderId)
+      : undefined;
+
+    const updatedOrder: Order = {
+      id: editingOrderId ?? createId(),
+      createdAt: existingOrder?.createdAt ?? new Date().toISOString(),
+      items: orderItems,
+      customerName: customerName.trim() || undefined,
+      customerPhone: customerPhone.trim() || undefined,
+      paymentMethod,
+      orderType,
+      address: orderType === "delivery" ? address.trim() : "",
+      deliveryInstructions: deliveryInstructions.trim() || undefined,
+      observations: observations.trim() || undefined,
+      takenBy,
+      status: existingOrder?.status ?? "pending",
+      total: orderTotal,
+    };
+
+    if (editingOrderId) {
+      onUpdateOrder(updatedOrder);
+    } else {
+      onAddOrder(updatedOrder);
+    }
+
+    const wasEditing = Boolean(editingOrderId);
+
+    resetForm();
+
+    alert(
+      wasEditing
+        ? "¡Pedido actualizado correctamente!"
+        : "¡Pedido registrado correctamente!"
+    );
+  };
+
+  // Comparte el pedido por WhatsApp
+  const shareOrder = (order: Order) => {
+    const productsText = order.items
+      .map((item) => {
+        const details = [
+          item.flavor,
+          item.specifications,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+
+        return `${item.quantity}x ${item.productName}${
+          details ? ` (${details})` : ""
+        } - ${money(item.unitPrice * item.quantity)}`;
+      })
+      .join("\n");
+
+    const message = [
+      "¡Nuevo pedido de La Esquina del Sabor!",
+      "",
+      order.customerName
+        ? `Cliente: ${order.customerName}`
+        : "",
+      order.customerPhone
+        ? `Teléfono: ${order.customerPhone}`
+        : "",
+      "",
+      "Pedido:",
+      productsText,
+      "",
+      `TOTAL: ${money(order.total)}`,
+      `Pago: ${
+        order.paymentMethod === "cash" ? "Efectivo" : "Tarjeta"
+      }`,
+      "",
+      order.orderType === "delivery"
+        ? `Dirección: ${order.address}`
+        : "Recoger en mostrador",
+      order.deliveryInstructions
+        ? `Indicaciones: ${order.deliveryInstructions}`
+        : "",
+      order.observations
+        ? `Observaciones: ${order.observations}`
+        : "",
+      "",
+      `Tomó el pedido: ${order.takenBy}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const phone = order.customerPhone?.replace(/\D/g, "") ?? "";
+
+    const whatsappUrl = phone
+      ? `https://wa.me/${phone.length === 10 ? `52${phone}` : phone}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+    window.open(whatsappUrl, "_blank");
+  };
+
+  const confirmDelete = (id: string) => {
+    if (window.confirm("¿Seguro que deseas eliminar este pedido?")) {
+      onDeleteOrder(id);
+
+      if (editingOrderId === id) {
+        resetForm();
+      }
+    }
+  };
+
+  const openMaps = (orderAddress: string) => {
+    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+      orderAddress
+    )}`;
+
+    window.open(url, "_blank");
+  };
+
+  const getStatusLabel = (status: Order["status"]) => {
+    switch (status) {
+      case "pending":
+        return "Pendiente";
+      case "delivered":
+        return "Entregado";
+      case "cancelled":
+        return "Cancelado";
+      default:
+        return status;
+    }
+  };
+
+  return (
+    <div className="orders-page">
+      <div className="page-heading">
+        <div>
+          <h2>Pedidos</h2>
+          <p>Registra y administra los pedidos.</p>
+        </div>
+
+        <div className="orders-counter">
+          <ClipboardList size={20} />
+          <span>{orders.length} pedidos</span>
+        </div>
+      </div>
+
+      <form className="order-form" onSubmit={handleSubmit}>
+        <div className="form-section-heading">
+          <div>
+            <h3>
+              {editingOrderId ? "Editar pedido" : "Nuevo pedido"}
+            </h3>
+            <p>
+              {editingOrderId
+                ? "Modifica los datos y guarda los cambios."
+                : "Selecciona los productos del pedido."}
+            </p>
+          </div>
+
+          {editingOrderId && (
+            <span className="editing-order-label">
+              Editando
+            </span>
+          )}
+        </div>
+
+        <section className="catalog-section">
+          <h4>1. Categorías</h4>
+
+          <div className="catalog-categories">
+            {categories.map((category) => (
+              <button
+                type="button"
+                key={category.id}
+                className={`catalog-category-button ${
+                  activeCategory === category.id ? "active" : ""
+                }`}
+                onClick={() => setActiveCategory(category.id)}
+              >
+                <span>{category.emoji}</span>
+                {category.name}
+              </button>
+            ))}
+          </div>
+
+          <h4>2. Productos disponibles</h4>
+
+          <div className="catalog-products-grid">
+            {availableProducts.map((product) => (
+              <button
+                type="button"
+                key={product.id}
+                className="catalog-product-card"
+                onClick={() => addProduct(product)}
+              >
+                <span className="catalog-product-name">
+                  {product.name}
                 </span>
-            </div>
 
-            <form className="order-form" onSubmit={handleSubmit}>
-                <div className="form-section-heading">
-                    <ClipboardList size={20} />
-                    <h3>Nuevo pedido</h3>
+                {product.description && (
+                  <span className="catalog-product-description">
+                    {product.description}
+                  </span>
+                )}
+
+                {product.pickupOnly && (
+                  <span className="catalog-product-note">
+                    Solo recoger
+                  </span>
+                )}
+
+                <span className="catalog-product-price">
+                  {money(product.price)}
+                </span>
+
+                <span className="catalog-add-icon">
+                  <Plus size={16} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <div className="form-divider" />
+
+        <section className="order-products">
+          <div className="form-section-heading">
+            <div>
+              <h4>3. Productos del pedido</h4>
+              <p>
+                {items.length === 0
+                  ? "Todavía no has agregado productos."
+                  : `${items.length} productos agregados.`}
+              </p>
+            </div>
+          </div>
+
+          {items.map((item, index) => {
+            const product = getProduct(item.productId);
+
+            if (!product) return null;
+
+            const itemPrice = getDraftPrice(item);
+            const isPromotion = Boolean(product.includedItems?.length);
+
+            return (
+              <div className="catalog-order-item" key={item.id}>
+                <div className="catalog-order-item-heading">
+                  <div>
+                    <span className="catalog-item-number">
+                      Producto {index + 1}
+                    </span>
+                    <h4>{product.name}</h4>
+                    <p>{money(itemPrice)} por unidad</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="remove-item-button"
+                    onClick={() => removeItem(item.id)}
+                    aria-label="Eliminar producto"
+                  >
+                    <Trash2 size={17} />
+                  </button>
                 </div>
 
-                <div className="order-products">
-                    <h4>Productos del pedido</h4>
+                {product.flavorOptions &&
+                  product.flavorOptions.length > 0 && (
+                    <div className="catalog-item-options">
+                      <label className="form-field">
+                        <span>Sabor / opción</span>
+                        <select
+                          value={item.flavor}
+                          onChange={(event) =>
+                            updateItem(item.id, {
+                              flavor: event.target.value,
+                            })
+                          }
+                        >
+                          {product.flavorOptions.map((flavor) => (
+                            <option key={flavor} value={flavor}>
+                              {flavor}
+                              {flavor === "Mitad y mitad" ||
+                              flavor === "3 ingredientes"
+                                ? " (+$15)"
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
 
-                    {items.map((item, index) => (
-                        <div className="order-product-row" key={item.id}>
-                            <div className="product-row-heading">
-                                <span>Producto {index + 1}</span>
+                      {(item.flavor === "Mitad y mitad" ||
+                        item.flavor === "3 ingredientes" ||
+                        item.flavor === "Otros") && (
+                        <label className="form-field">
+                          <span>
+                            {item.flavor === "Mitad y mitad"
+                              ? "Especifica las dos mitades"
+                              : item.flavor === "3 ingredientes"
+                                ? "Especifica los ingredientes"
+                                : "Especifica el sabor"}
+                          </span>
+                          <input
+                            type="text"
+                            value={item.specifications}
+                            onChange={(event) =>
+                              updateItem(item.id, {
+                                specifications: event.target.value,
+                              })
+                            }
+                            placeholder="Escribe aquí..."
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
 
-                                <button
-                                    type="button"
-                                    className="remove-item-button"
-                                    onClick={() => removeItem(item.id)}
-                                    disabled={items.length === 1}
-                                    title="Eliminar producto"
-                                >
-                                    <Trash2 size={16} />
-                                </button>
-                            </div>
+                {isPromotion && (
+                  <div className="catalog-promotion-options">
+                    <p className="catalog-promotion-title">
+                      Personaliza los productos incluidos:
+                    </p>
 
-                            <div className="form-field">
-                                <label>Nombre del producto</label>
-                                <input
-                                    type="text"
-                                    placeholder="Ej. Pizza hawaiana"
-                                    value={item.productName}
-                                    onChange={(event) =>
-                                        updateItem(item.id, "productName", event.target.value)
-                                    }
-                                />
-                            </div>
+                    {product.includedItems?.map((included) => {
+                      const selectedFlavor =
+                        item.includedFlavors[included.id] ?? "";
 
-                            <div className="product-fields-grid">
-                                <div className="form-field">
-                                    <label>Marca</label>
-                                    <select
-                                        value={item.brand}
-                                        onChange={(event) =>
-                                            updateItem(
-                                                item.id,
-                                                "brand",
-                                                event.target.value as Brand
-                                            )
-                                        }
-                                    >
-                                        <option value="pizza-mia">Pizza Mía</option>
-                                        <option value="kaames">KAAMES</option>
-                                    </select>
-                                </div>
+                      const needsSpecifications =
+                        selectedFlavor === "Mitad y mitad" ||
+                        selectedFlavor === "3 ingredientes" ||
+                        selectedFlavor === "Otros";
 
-                                <div className="form-field">
-                                    <label>Cantidad</label>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        step="1"
-                                        value={item.quantity}
-                                        onChange={(event) =>
-                                            updateItem(
-                                                item.id,
-                                                "quantity",
-                                                Math.max(1, Number(event.target.value))
-                                            )
-                                        }
-                                    />
-                                </div>
+                      return (
+                        <div
+                          className="catalog-included-product"
+                          key={included.id}
+                        >
+                          <label className="form-field">
+                            <span>{included.name}</span>
 
-                                <div className="form-field">
-                                    <label>Precio unitario</label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        placeholder="0.00"
-                                        value={item.unitPrice || ""}
-                                        onChange={(event) =>
-                                            updateItem(
-                                                item.id,
-                                                "unitPrice",
-                                                Number(event.target.value)
-                                            )
-                                        }
-                                    />
-                                </div>
-                            </div>
+                            {included.flavorOptions?.length ? (
+                              <select
+                                value={selectedFlavor}
+                                onChange={(event) =>
+                                  updateIncludedFlavor(
+                                    item.id,
+                                    included.id,
+                                    event.target.value
+                                  )
+                                }
+                              >
+                                {included.flavorOptions.map((flavor) => (
+                                  <option key={flavor} value={flavor}>
+                                    {flavor}
+                                    {flavor === "Mitad y mitad" ||
+                                    flavor === "3 ingredientes"
+                                      ? " (+$15)"
+                                      : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={selectedFlavor}
+                                onChange={(event) =>
+                                  updateIncludedFlavor(
+                                    item.id,
+                                    included.id,
+                                    event.target.value
+                                  )
+                                }
+                                placeholder="Escribe la opción..."
+                              />
+                            )}
+                          </label>
 
-                            <div className="product-subtotal">
-                                Subtotal:{" "}
-                                <strong>
-                                    ${(item.quantity * item.unitPrice).toFixed(2)}
-                                </strong>
-                            </div>
+                          {needsSpecifications && (
+                            <label className="form-field">
+                              <span>Especificaciones de {included.name}</span>
+                              <input
+                                type="text"
+                                value={
+                                  item.includedSpecs[included.id] ?? ""
+                                }
+                                onChange={(event) =>
+                                  updateIncludedSpec(
+                                    item.id,
+                                    included.id,
+                                    event.target.value
+                                  )
+                                }
+                                placeholder="Escribe los sabores o ingredientes..."
+                              />
+                            </label>
+                          )}
                         </div>
-                    ))}
+                      );
+                    })}
+
+                    <label className="form-field">
+                      <span>Otras especificaciones de la promoción</span>
+                      <textarea
+                        rows={2}
+                        value={item.specifications}
+                        onChange={(event) =>
+                          updateItem(item.id, {
+                            specifications: event.target.value,
+                          })
+                        }
+                        placeholder="Indicaciones adicionales..."
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {!product.flavorOptions?.length && !isPromotion && (
+                  <label className="form-field">
+                    <span>Especificaciones</span>
+                    <input
+                      type="text"
+                      value={item.specifications}
+                      onChange={(event) =>
+                        updateItem(item.id, {
+                          specifications: event.target.value,
+                        })
+                      }
+                      placeholder="Indicaciones especiales..."
+                    />
+                  </label>
+                )}
+
+                <div className="catalog-order-item-footer">
+                  <div className="quantity-control">
+                    <button
+                      type="button"
+                      onClick={() => changeQuantity(item.id, -1)}
+                      aria-label="Disminuir cantidad"
+                    >
+                      <Minus size={15} />
+                    </button>
+
+                    <span>{item.quantity}</span>
 
                     <button
-                        type="button"
-                        className="add-product-button"
-                        onClick={addItem}
+                      type="button"
+                      onClick={() => changeQuantity(item.id, 1)}
+                      aria-label="Aumentar cantidad"
                     >
-                        <Plus size={17} />
-                        Agregar otro producto
+                      <Plus size={15} />
                     </button>
+                  </div>
+
+                  <strong>{money(itemPrice * item.quantity)}</strong>
                 </div>
+              </div>
+            );
+          })}
+        </section>
 
-                <div className="order-total-box">
-                    <span>Total del pedido</span>
-                    <strong>${total.toFixed(2)}</strong>
-                </div>
-
-                <div className="form-divider"></div>
-
-                <div className="form-field">
-                    <label>
-                        <Banknote size={16} />
-                        Forma de pago
-                    </label>
-
-                    <div className="choice-grid">
-                        <button
-                            type="button"
-                            className={paymentMethod === "cash" ? "choice-button selected" : "choice-button"}
-                            onClick={() => setPaymentMethod("cash")}
-                        >
-                            Efectivo
-                        </button>
-
-                        <button
-                            type="button"
-                            className={paymentMethod === "card" ? "choice-button selected" : "choice-button"}
-                            onClick={() => setPaymentMethod("card")}
-                        >
-                            Tarjeta
-                        </button>
-                    </div>
-                </div>
-
-                <div className="form-field">
-                    <label>Tipo de pedido</label>
-
-                    <div className="choice-grid">
-                        <button
-                            type="button"
-                            className={orderType === "delivery" ? "choice-button selected" : "choice-button"}
-                            onClick={() => setOrderType("delivery")}
-                        >
-                            <MapPin size={17} />
-                            A domicilio
-                        </button>
-
-                        <button
-                            type="button"
-                            className={orderType === "local" ? "choice-button selected" : "choice-button"}
-                            onClick={() => setOrderType("local")}
-                        >
-                            <Store size={17} />
-                            En local
-                        </button>
-                    </div>
-                </div>
-
-                {orderType === "delivery" && (
-                    <div className="form-field">
-                        <label>Dirección de entrega</label>
-                        <textarea
-                            placeholder="Calle, número, colonia y referencias..."
-                            value={address}
-                            onChange={(event) => setAddress(event.target.value)}
-                            rows={3}
-                        />
-                    </div>
-                )}
-
-                <div className="form-field">
-                    <label>¿Quién tomó el pedido?</label>
-
-                    <select
-                        value={takenBy}
-                        onChange={(event) => setTakenBy(event.target.value)}
-                    >
-                        {teamMembers.map((member) => (
-                            <option key={member} value={member}>
-                                {member}
-                            </option>
-                        ))}
-                    </select>
-                </div>
-
-                <button type="submit" className="save-order-button">
-                    <Plus size={19} />
-                    Registrar pedido
-                </button>
-            </form>
-
-            <section className="registered-orders">
-                <h3>Pedidos registrados</h3>
-
-                {orders.length === 0 ? (
-                    <div className="empty-orders">
-                        <ClipboardList size={30} />
-                        <h4>Aún no hay pedidos</h4>
-                        <p>Los pedidos que registres aparecerán aquí.</p>
-                    </div>
-                ) : (
-                    [...orders].reverse().map((order) => (
-                        <article className="registered-order-card" key={order.id}>
-                            <div className="registered-order-heading">
-                                <strong>Pedido #{order.id.slice(0, 6)}</strong>
-
-                                <span className={`order-status ${order.status}`}>
-                                    {order.status === "pending" && "Pendiente"}
-                                    {order.status === "delivered" && "Entregado"}
-                                    {order.status === "cancelled" && "Cancelado"}
-                                </span>
-                            </div>
-
-                            <p>
-                                {order.items.map((item) =>
-                                    `${item.quantity} x ${item.productName}`
-                                ).join(", ")}
-                            </p>
-
-                            <div className="order-delivery-info">
-                                {order.orderType === "delivery" ? (
-                                    <>
-                                        <MapPin size={16} />
-                                        <span>{order.address}</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <Store size={16} />
-                                        <span>Pedido para recoger en el local</span>
-                                    </>
-                                )}
-                            </div>
-
-                            <div className="registered-order-footer">
-                                <span>
-                                    {order.paymentMethod === "cash" ? "Efectivo" : "Tarjeta"}
-                                    {" · "}
-                                    {order.takenBy}
-                                </span>
-                                <strong>${order.total.toFixed(2)}</strong>
-                            </div>
-
-                            <div className="order-actions">
-                                <button
-                                    type="button"
-                                    className="share-order-button"
-                                    onClick={() => shareOrder(order)}
-                                >
-                                    <MessageCircle size={17} />
-                                    Compartir por WhatsApp
-                                </button>
-
-                                {order.status === "pending" && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            className="mark-delivered-button"
-                                            onClick={() =>
-                                                onUpdateOrderStatus(order.id, "delivered")
-                                            }
-                                        >
-                                            Marcar como entregado
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            className="cancel-order-button"
-                                            onClick={() => {
-                                                if (window.confirm("¿Seguro que deseas cancelar este pedido?")) {
-                                                    onUpdateOrderStatus(order.id, "cancelled");
-                                                }
-                                            }}
-                                        >
-                                            Cancelar
-                                        </button>
-                                    </>
-                                )}
-                            </div>
-
-                            <button
-                                type="button"
-                                className="delete-order-button"
-                                onClick={() => confirmDelete(order)}
-                            >
-                                <Trash2 size={16} />
-                                Eliminar pedido
-                            </button>
-                        </article>
-                    ))
-                )}
-            </section>
+        <div className="order-total-box">
+          <span>Total del pedido</span>
+          <strong>{money(total)}</strong>
         </div>
-    );
+
+        <div className="form-divider" />
+
+        <section className="order-customer-section">
+          <h4>4. Datos del cliente</h4>
+
+          <div className="customer-fields-grid">
+            <label className="form-field">
+              <span>Nombre del cliente</span>
+              <input
+                type="text"
+                value={customerName}
+                onChange={(event) => setCustomerName(event.target.value)}
+                placeholder="Nombre"
+              />
+            </label>
+
+            <label className="form-field">
+              <span>Teléfono / WhatsApp</span>
+              <input
+                type="tel"
+                value={customerPhone}
+                onChange={(event) => setCustomerPhone(event.target.value)}
+                placeholder="10 dígitos"
+              />
+            </label>
+          </div>
+        </section>
+
+        <div className="form-divider" />
+
+        <section>
+          <h4>5. Entrega y pago</h4>
+
+          <div className="choice-grid">
+            <button
+              type="button"
+              className={`choice-button ${
+                orderType === "delivery" ? "active" : ""
+              }`}
+              onClick={() => setOrderType("delivery")}
+            >
+              <MapPin size={19} />
+              <span>Entrega a domicilio</span>
+            </button>
+
+            <button
+              type="button"
+              className={`choice-button ${
+                orderType === "local" ? "active" : ""
+              }`}
+              onClick={() => setOrderType("local")}
+            >
+              <Store size={19} />
+              <span>Recoger en local</span>
+            </button>
+          </div>
+
+          {orderType === "delivery" && (
+            <div className="order-extra-fields">
+              <label className="form-field">
+                <span>Dirección de entrega *</span>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  placeholder="Calle, número, colonia..."
+                  required
+                />
+              </label>
+
+              <label className="form-field">
+                <span>Indicaciones para llegar</span>
+                <input
+                  type="text"
+                  value={deliveryInstructions}
+                  onChange={(event) =>
+                    setDeliveryInstructions(event.target.value)
+                  }
+                  placeholder="Entre calles, referencias..."
+                />
+              </label>
+            </div>
+          )}
+
+          <p className="form-field-label">Método de pago</p>
+
+          <div className="choice-grid">
+            <button
+              type="button"
+              className={`choice-button ${
+                paymentMethod === "cash" ? "active" : ""
+              }`}
+              onClick={() => setPaymentMethod("cash")}
+            >
+              <Banknote size={19} />
+              <span>Efectivo</span>
+            </button>
+
+            <button
+              type="button"
+              className={`choice-button ${
+                paymentMethod === "card" ? "active" : ""
+              }`}
+              onClick={() => setPaymentMethod("card")}
+            >
+              <Banknote size={19} />
+              <span>Tarjeta</span>
+            </button>
+          </div>
+        </section>
+
+        <div className="form-divider" />
+
+        <section className="order-extra-fields">
+          <h4>6. Información adicional</h4>
+
+          <label className="form-field">
+            <span>Observaciones generales</span>
+            <textarea
+              rows={2}
+              value={observations}
+              onChange={(event) => setObservations(event.target.value)}
+              placeholder="Alguna indicación adicional..."
+            />
+          </label>
+
+          <label className="form-field">
+            <span>¿Quién tomó el pedido?</span>
+            <select
+              value={takenBy}
+              onChange={(event) => setTakenBy(event.target.value)}
+            >
+              {teamMembers.map((member) => (
+                <option key={member} value={member}>
+                  {member}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+
+        <button type="submit" className="save-order-button">
+          {editingOrderId ? (
+            <>
+              <Pencil size={18} />
+              Guardar cambios
+            </>
+          ) : (
+            <>
+              <Plus size={19} />
+              Registrar pedido
+            </>
+          )}
+        </button>
+
+        {editingOrderId && (
+          <button
+            type="button"
+            className="cancel-edit-button"
+            onClick={resetForm}
+          >
+            <X size={17} />
+            Cancelar edición
+          </button>
+        )}
+      </form>
+
+      <section className="registered-orders">
+        <div className="page-heading">
+          <div>
+            <h3>Pedidos registrados</h3>
+            <p>Consulta y administra los pedidos.</p>
+          </div>
+        </div>
+
+        {orders.length === 0 ? (
+          <div className="empty-orders">
+            <ClipboardList size={34} />
+            <p>Aún no hay pedidos registrados.</p>
+          </div>
+        ) : (
+          orders.map((order) => (
+            <article className="registered-order-card" key={order.id}>
+              <div className="registered-order-heading">
+                <div>
+                  <span className="order-date">
+                    {new Date(order.createdAt).toLocaleString("es-MX", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+
+                  <h4>{order.customerName || "Pedido sin nombre"}</h4>
+
+                  {order.customerPhone && (
+                    <a
+                      className="order-phone-link"
+                      href={`tel:${order.customerPhone}`}
+                    >
+                      <Phone size={14} />
+                      {order.customerPhone}
+                    </a>
+                  )}
+                </div>
+
+                <span className={`order-status ${order.status}`}>
+                  {getStatusLabel(order.status)}
+                </span>
+              </div>
+
+              <div className="registered-order-products">
+                {order.items.map((item) => (
+                  <div className="registered-order-product" key={item.id}>
+                    <span>
+                      {item.quantity}x {item.productName}
+                    </span>
+
+                    <strong>
+                      {money(item.unitPrice * item.quantity)}
+                    </strong>
+
+                    {item.flavor && <small>{item.flavor}</small>}
+
+                    {item.specifications && (
+                      <small>{item.specifications}</small>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="order-delivery-info">
+                {order.orderType === "delivery" ? (
+                  <button
+                    type="button"
+                    className="order-map-link"
+                    onClick={() => openMaps(order.address)}
+                  >
+                    <MapPin size={15} />
+                    {order.address || "Sin dirección"}
+                  </button>
+                ) : (
+                  <span>
+                    <Store size={15} />
+                    Recoger en local
+                  </span>
+                )}
+
+                {order.deliveryInstructions && (
+                  <small>{order.deliveryInstructions}</small>
+                )}
+
+                <span>
+                  {order.paymentMethod === "cash"
+                    ? "Efectivo"
+                    : "Tarjeta"}{" "}
+                  · Tomó: {order.takenBy}
+                </span>
+              </div>
+
+              {order.observations && (
+                <p className="registered-order-observations">
+                  {order.observations}
+                </p>
+              )}
+
+              <div className="registered-order-footer">
+                <strong>{money(order.total)}</strong>
+
+                <div className="order-actions">
+                  <button
+                    type="button"
+                    className="edit-order-button"
+                    onClick={() => startEditing(order)}
+                  >
+                    <Pencil size={15} />
+                    Editar
+                  </button>
+
+                  <button
+                    type="button"
+                    className="share-order-button"
+                    onClick={() => shareOrder(order)}
+                  >
+                    <MessageCircle size={16} />
+                    WhatsApp
+                  </button>
+
+                  {order.status === "pending" && (
+                    <>
+                      <button
+                        type="button"
+                        className="mark-delivered-button"
+                        onClick={() =>
+                          onUpdateOrderStatus(order.id, "delivered")
+                        }
+                      >
+                        Entregado
+                      </button>
+
+                      <button
+                        type="button"
+                        className="cancel-order-button"
+                        onClick={() =>
+                          onUpdateOrderStatus(order.id, "cancelled")
+                        }
+                      >
+                        Cancelar
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    className="delete-order-button"
+                    onClick={() => confirmDelete(order.id)}
+                    aria-label="Eliminar pedido"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))
+        )}
+      </section>
+    </div>
+  );
 }
 
 export default Orders;
