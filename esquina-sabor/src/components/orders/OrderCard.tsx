@@ -1,6 +1,5 @@
 
 import {
-  ClipboardList,
   Phone,
   MapPin,
   Store,
