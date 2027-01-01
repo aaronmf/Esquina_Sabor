@@ -35,8 +35,8 @@ function RecentOrders({ orders }: RecentOrdersProps) {
     <section className="dashboard-section">
       <div className="section-heading">
         <div>
-          <h3>Pedidos recientes</h3>
-          <p>Últimos movimientos del negocio</p>
+          <h3>Pedidos de hoy</h3>
+          <p>Últimos pedidos registrados</p>
         </div>
       </div>
 
@@ -48,8 +48,7 @@ function RecentOrders({ orders }: RecentOrdersProps) {
 
           <h4>Aún no hay pedidos</h4>
           <p>
-            Cuando registres un pedido, aparecerá aquí para que
-            puedas consultarlo rápidamente.
+            Cuando registres un pedido, aparecerá aquí.
           </p>
         </div>
       ) : (
@@ -59,13 +58,15 @@ function RecentOrders({ orders }: RecentOrdersProps) {
               <div className="recent-order-top">
                 <div>
                   <h4>Pedido #{order.id.slice(-6)}</h4>
+
                   <span className="recent-order-date">
-                    {new Date(order.createdAt).toLocaleString("es-MX", {
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {new Date(order.createdAt).toLocaleTimeString(
+                      "es-MX",
+                      {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }
+                    )}
                   </span>
                 </div>
 
@@ -76,18 +77,25 @@ function RecentOrders({ orders }: RecentOrdersProps) {
 
               <p className="recent-order-products">
                 {order.items
-                  .map((item) => `${item.quantity}x ${item.productName}`)
+                  .map(
+                    (item) =>
+                      `${item.quantity}x ${item.productName}`
+                  )
                   .join(", ")}
               </p>
 
               <div className="recent-order-bottom">
                 <span>
-                  {order.paymentMethod === "cash" ? "Efectivo" : "Tarjeta"}
+                  {order.paymentMethod === "cash"
+                    ? "Efectivo"
+                    : "Tarjeta"}
                   {" · "}
                   {order.takenBy}
                 </span>
 
-                <span className={`recent-order-status ${order.status}`}>
+                <span
+                  className={`recent-order-status ${order.status}`}
+                >
                   {getStatusLabel(order.status)}
                 </span>
               </div>

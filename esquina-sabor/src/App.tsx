@@ -62,10 +62,10 @@ function App() {
       currentOrders.map((order) =>
         order.id === updatedOrder.id
           ? {
-              ...updatedOrder,
-              createdAt: order.createdAt,
-              status: order.status,
-            }
+            ...updatedOrder,
+            createdAt: order.createdAt,
+            status: order.status,
+          }
           : order
       )
     );
@@ -129,7 +129,9 @@ function App() {
           />
         )}
 
-        {activeTab === "historial" && <History />}
+        {activeTab === "historial" && (
+          <History orders={orders} expenses={expenses} />
+        )}
       </main>
 
       <BottomNav

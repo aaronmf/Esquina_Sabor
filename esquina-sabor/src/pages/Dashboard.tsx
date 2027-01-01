@@ -3,13 +3,17 @@ import {
   TrendingUp,
   Wallet,
   Banknote,
+  ClipboardList,
 } from "lucide-react";
 
 import type { Order, Expense } from "../types";
 
+import { getLocalDateKey } from "../utils/orders.utils";
+
 import SummaryCard from "../components/dashboard/SummaryCard";
 import BrandBalance from "../components/dashboard/BrandBalance";
 import RecentOrders from "../components/dashboard/RecentOrders";
+import RecentExpenses from "../components/dashboard/RecentExpenses";
 
 type DashboardProps = {
   orders: Order[];
@@ -21,34 +25,27 @@ const money = new Intl.NumberFormat("es-MX", {
   currency: "MXN",
 });
 
-function getToday() {
-  const now = new Date();
-
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
-
-function getDateFromTimestamp(timestamp: string) {
-  const date = new Date(timestamp);
-
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
-
 function Dashboard({ orders, expenses }: DashboardProps) {
-  const today = getToday();
+  const today = getLocalDateKey(new Date());
+
+  // Todos los pedidos registrados hoy.
+  const todayOrders = orders.filter((order) => {
+    const date = new Date(order.createdAt);
+
+    return (
+      !Number.isNaN(date.getTime()) &&
+      getLocalDateKey(date) === today
+    );
+  });
+
+  // Pedidos pendientes de hoy.
+  const pendingOrders = todayOrders.filter(
+    (order) => order.status === "pending"
+  );
 
   // Solo pedidos entregados de hoy.
-  const todayOrders = orders.filter(
-    (order) =>
-      order.status === "delivered" &&
-      getDateFromTimestamp(order.createdAt) === today
+  const deliveredOrders = todayOrders.filter(
+    (order) => order.status === "delivered"
   );
 
   // Solo gastos registrados hoy.
@@ -62,7 +59,7 @@ function Dashboard({ orders, expenses }: DashboardProps) {
     kaames: { cash: 0, card: 0 },
   };
 
-  todayOrders.forEach((order) => {
+  deliveredOrders.forEach((order) => {
     order.items.forEach((item) => {
       const itemAmount = Math.round(
         item.quantity * item.unitPrice * 100
@@ -106,8 +103,11 @@ function Dashboard({ orders, expenses }: DashboardProps) {
 
   const totalBalance = totalSales - totalExpensesCents;
 
-  const pizzaBalance = pizzaSales - brandExpenses["pizza-mia"];
-  const kaamesBalance = kaamesSales - brandExpenses.kaames;
+  const pizzaBalance =
+    pizzaSales - brandExpenses["pizza-mia"];
+
+  const kaamesBalance =
+    kaamesSales - brandExpenses.kaames;
 
   return (
     <div className="dashboard">
@@ -147,6 +147,14 @@ function Dashboard({ orders, expenses }: DashboardProps) {
           icon={Banknote}
           color="blue"
         />
+
+        <SummaryCard
+          title="Pedidos de hoy"
+          amount={String(todayOrders.length)}
+          description={`${pendingOrders.length} pendientes`}
+          icon={ClipboardList}
+          color="blue"
+        />
       </section>
 
       <BrandBalance
@@ -164,7 +172,10 @@ function Dashboard({ orders, expenses }: DashboardProps) {
         }}
       />
 
-      <RecentOrders orders={orders} />
+      <section className="dashboard-activity-grid">
+        <RecentOrders orders={todayOrders} />
+        <RecentExpenses expenses={todayExpenses} />
+      </section>
     </div>
   );
 }
